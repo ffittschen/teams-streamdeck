@@ -32,7 +32,7 @@ Tests use `node:test` and `node:assert/strict`. Unit/process/UI tests run with
 Integration tests require a localhost listener and substitute fake executables
 for Teams CLI paths, including Homebrew discovery paths.
 
-Unit/process tests cover the status/toggle/end JSON and exit-code contracts, executable
+Unit/process tests cover the status/toggle/end/reaction JSON and exit-code contracts, executable
 paths with spaces and shell metacharacters, exact arguments, subprocess timeouts,
 shared polling and toggles, duplicate presses, stale observations, profile changes,
 permission backoff, and settings-panel message routing.
@@ -50,6 +50,11 @@ canceling pending actions before dispatch on key/path changes.
 The end-call test verifies exact command dispatch, shared busy handling,
 confirmed completion, failed-command alerts, path/profile changes, and the absence
 of polling or automatic retries.
+The reaction tests verify exact command dispatch, shared busy handling, separate
+state for different reactions, both feedback durations, failed-command alerts,
+the failure reason kept in the settings panel, outdated and missing executables,
+path changes, and the absence of polling or automatic retries. Unit tests cover
+the reaction JSON and exit-code contract, contradicting results, and the drawings.
 It never connects to Teams or a physical Stream Deck.
 
 The bundled-plugin suite also checks that the project license matches the source

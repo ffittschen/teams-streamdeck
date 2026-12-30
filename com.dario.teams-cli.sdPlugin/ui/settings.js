@@ -4,13 +4,18 @@ window.connectElgatoStreamDeckSocket = (port, uuid, registerEvent, info, actionI
   const isCamera = action.action === "com.dario.teams-cli.camera-status";
   const isHand = action.action === "com.dario.teams-cli.hand-status";
   const isCallEnd = action.action === "com.dario.teams-cli.call-end";
+  const isReaction = action.action.startsWith("com.dario.teams-cli.reaction-");
   const control = isCamera ? "camera" : isHand ? "hand" : "microphone";
-  document.title = isCallEnd ? "Teams end call" : `Teams ${control} status`;
+  document.title = isCallEnd ? "Teams end call" : isReaction ? "Teams reaction" : `Teams ${control} status`;
   document.getElementById("description").textContent = isCallEnd
     ? "Press the key to leave your active Teams call. While ENDING is shown, additional presses are ignored. Teams may bring its main window forward when the call closes."
+    : isReaction
+    ? "Press the key to send this reaction to your active Teams call. While SENDING is shown, additional presses are ignored. Teams does not show whether the reaction was sent."
     : `Shows the ${control} state reported by Microsoft Teams. Press the key to ${isCamera ? "turn the camera on or off" : isHand ? "raise or lower your hand" : "toggle mute"}. While TOGGLING is shown, additional presses are ignored.`;
   document.getElementById("operationHint").textContent = isCallEnd
     ? "The command runs only when you press the key. END CALL is an action label, not a call-status indicator."
+    : isReaction
+    ? "The command runs only when you press the key. It needs a teams-cli version with reactions."
     : "Reads refresh automatically while this key is visible.";
   let settings = action.payload.settings ?? {};
   const input = document.getElementById("cliPath");
@@ -51,7 +56,7 @@ window.connectElgatoStreamDeckSocket = (port, uuid, registerEvent, info, actionI
     if (!input.reportValidity() || socket.readyState !== WebSocket.OPEN) return;
     settings = { ...settings, cliPath: path };
     send("setSettings", settings);
-    detail.textContent = isCallEnd ? "Path saved. Press the key to leave your active call." : `Path saved. Reading ${control} status…`;
+    detail.textContent = isCallEnd ? "Path saved. Press the key to leave your active call." : isReaction ? "Path saved. Press the key to send the reaction." : `Path saved. Reading ${control} status…`;
   };
   input.oninput = () => input.setCustomValidity("");
 };

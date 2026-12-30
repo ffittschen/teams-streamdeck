@@ -72,6 +72,19 @@ Generated bundles, logs, and `.streamDeckPlugin` installers are ignored by Git.
   END CALL. Failures stay visible with a key alert and reason in the settings
   panel until the next press, path change, or profile change. There is no call
   status polling; microphone/camera/hand UNKNOWN states do not establish that a call ended.
+- **React** buttons run only `teams-cli reaction send <kind> --json`, once on
+  key-down, with `like`, `love`, `applause`, `laugh`, or `surprised`. Teams has no
+  reaction state to read, so there is no polling. Success requires a pressed
+  reaction button with preserved focus; it does not prove that Teams sent the reaction.
+- Reaction buttons for the same reaction and executable share busy/result feedback.
+  PRESSED returns to the reaction's icon after two seconds, failures after four.
+  The settings panel keeps the last failure's reason until the next press, path
+  change, or profile change.
+- A failed reaction shows NOT SENT only if the CLI reports that it never pressed
+  the reaction button. After a press, a timeout, or an invalid response it shows
+  UNKNOWN. `menu_cleanup_failed` shows MENU OPEN in both cases.
+- `teams-cli` releases without reactions exit with code 64. Only reaction buttons
+  read this as UPDATE CLI (`cli_update_required`).
 - Call-end confirmation follows the CLI's focus policy: a focus change caused by
   leaving the call does not invalidate verified completion. Microphone, camera,
   and hand changes continue to require confirmation that focus was preserved.
@@ -84,7 +97,8 @@ Generated bundles, logs, and `.streamDeckPlugin` installers are ignored by Git.
   canceled before dispatch if its key disappears or its executable path changes.
   Cancellation never interrupts a dispatched action. Polling for other controls
   continues independently.
-- The CLI shares an action lock across microphone, camera, hand, and end-call commands.
+- The CLI shares an action lock across microphone, camera, hand, reaction, and end-call
+  commands.
   If controls are pressed at once, a competing command may report busy; it is not
   queued or automatically retried.
 - A refused, failed, or unverified action displays a key alert and the CLI's status
@@ -138,6 +152,6 @@ They exclude hardware input transport, physical display refresh, and failure-ale
 The time between `poll_cancel_requested` and `poll_settled` measures cancellation
 and termination waiting. The command spans include CLI startup, Teams checks,
 verification, and cleanup; they do not separate the CLI's internal stages.
-The end-call button unlocks before its two-second ENDED feedback expires.
+The end-call and reaction buttons unlock before their result feedback expires.
 
 References: [Elgato SDK](https://docs.elgato.com/streamdeck/sdk/introduction/getting-started/) and [teams-cli](https://github.com/dzanotto/teams-cli).

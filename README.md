@@ -6,8 +6,8 @@
 > supported by Microsoft. It is not a Microsoft product or an official Microsoft
 > Teams integration.
 
-Control your Microsoft Teams microphone, camera, raised hand, and call from
-Stream Deck on macOS. The plug-in uses the separately installed
+Control your Microsoft Teams microphone, camera, raised hand, reactions, and call
+from Stream Deck on macOS. The plug-in uses the separately installed
 [teams-cli](https://github.com/dzanotto/teams-cli) executable.
 
 ## Requirements
@@ -17,6 +17,8 @@ Stream Deck on macOS. The plug-in uses the separately installed
 - A compatible `teams-cli` installation, including `hand status` and `hand toggle`
   support. These commands were verified with the Homebrew 0.1.1 executable;
   older versions supporting only `hand raise` and `hand lower` need updating.
+- For the reaction buttons, a `teams-cli` version with `reaction send`. Version
+  0.1.8 and older do not have it; the other buttons work without it.
 - macOS Accessibility permission for the launcher or executable used by Stream Deck.
 
 A packaged installation uses [Stream Deck's Node.js runtime](https://docs.elgato.com/streamdeck/sdk/introduction/plugin-environment/).
@@ -53,6 +55,7 @@ path when upgrading the CLI.
 | Camera status | Turn your camera on or off |
 | Hand status | Raise or lower your hand |
 | End call | Leave your active call |
+| React: Like, Love, Applause, Laugh, Surprised | Send that reaction once |
 
 | Key | Meaning |
 | --- | --- |
@@ -71,9 +74,17 @@ path when upgrading the CLI.
 | END CALL | White handset on a red button; press to leave your call; this label does not indicate whether a call exists |
 | ENDING | An end-call command is pending; additional presses are ignored |
 | ENDED | The CLI confirmed that you left the call; shown for two seconds |
-| UNKNOWN | Inconclusive observation or unverified command; gray microphone, camera, hand, or handset |
+| LIKE, LOVE, APPLAUSE, LAUGH, SURPRISED | Press to send this reaction; the label does not indicate whether a call exists |
+| SENDING | A reaction command is pending; additional presses are ignored |
+| PRESSED | The reaction button in Teams was pressed; shown for two seconds. Teams does not show whether the reaction was sent |
+| NOT SENT | The reaction was not sent; shown for four seconds |
+| MENU OPEN | The React menu in Teams may still be open; shown for four seconds |
+| UPDATE CLI | The `teams-cli` version has no reactions; shown for four seconds |
+| UNKNOWN | Inconclusive observation or unverified command; gray icon of the control |
 
 Select a key in Stream Deck to see its current status and any failure reason.
+Reaction keys return to their icon after a failure, but the settings keep the
+last failure's reason until the next press.
 Additional presses while that control is busy are ignored.
 
 ## Troubleshooting
@@ -84,6 +95,9 @@ Additional presses while that control is busy are ignored.
 | SETUP | Install `teams-cli`, then check the key's saved path. It must point to an existing executable using an absolute path. |
 | TEAMS OFF | Open the Microsoft Teams desktop app. |
 | MULTIPLE | Check for multiple active calls or conflicting controls in Teams. The CLI refuses to guess which call to use. |
+| NOT SENT | Read the reason in the key's settings. Reactions are refused without a call, while you type in Teams, while you work in another Teams window, and while another Teams key is still working. |
+| MENU OPEN | Close the React menu in Teams. While it is open, it hides the call controls from the other keys. |
+| UPDATE CLI | Update `teams-cli` to a version with `reaction send`, or check that the key's saved path points to that version. |
 | UNKNOWN | Read the reason in the key's settings. Check the state directly in Teams, particularly after an unconfirmed action, before pressing again. Missing controls, held calls, stale observations, or an incompatible CLI response can cause this state. |
 
 `UNKNOWN` can also appear when no call is active: it does not establish that a
@@ -104,12 +118,18 @@ For diagnostics, see the [logging notes](docs/development.md#logs-and-button-tim
   failure or timeout does not prove that no change occurred.
 - Confirmed microphone, camera, and hand changes require the CLI to verify that
   focus was preserved. Ending a call may bring Teams forward as its window closes.
+- Teams does not show whether a reaction was sent, so PRESSED only confirms the
+  press on the reaction button.
+- Unless you moved a reaction into the meeting bar, sending it briefly opens the
+  React menu. Meanwhile microphone and camera keys can show UNKNOWN and refuse
+  presses, so muting right after a reaction may need a second press.
 - Teams updates can change its Accessibility interface. Language, own-video-tile,
   and minimized-window limitations from [teams-cli](https://github.com/dzanotto/teams-cli#compatibility-and-limitations)
   also apply to this plug-in.
 
 Automated tests use fake CLIs and never operate Teams or a physical Stream Deck.
-The four buttons have been confirmed on one live setup; background focus
+The microphone, camera, hand, and end-call buttons have been confirmed on one live
+setup, and the reaction buttons have not yet; background focus
 preservation, held-call behavior, and recovery after restarting Teams remain
 separate live checks. See the [testing notes](docs/testing.md) for scope and dated evidence.
 

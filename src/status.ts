@@ -18,6 +18,10 @@ export function reactionKind(control: Control): ReactionKind | undefined {
   return reactionKinds.find((kind) => control === `reaction-${kind}`);
 }
 
+export function isMedia(control: Control): control is Media {
+  return control === "mic" || control === "camera" || control === "hand";
+}
+
 const exitStates: Record<number, readonly string[]> = {
   2: ["unknown", "ambiguous"],
   3: ["permission_denied"], 4: ["not_running"], 5: ["unknown"]
@@ -133,7 +137,7 @@ export function renderSvg(snapshot: Snapshot, media: Control = "mic"): string {
   const kind = reactionKind(media);
   const showControl = media === "call" || media === "hand" || ["muted", "unmuted", "on", "off", "raised", "lowered", "unknown", "stale", "toggling"].includes(snapshot.status);
   const endCall = media === "call" && snapshot.status === "ready";
-  const emphasized = endCall || (kind !== undefined && snapshot.status === "ready") || (media in knownStates && knownStates[media as Media].includes(snapshot.status));
+  const emphasized = endCall || (kind !== undefined && snapshot.status === "ready") || (isMedia(media) && knownStates[media].includes(snapshot.status));
   const background = endCall ? "#bc303b" : "#151c28";
   const foreground = endCall ? "#ffffff" : color;
   const mic = '<rect x="58" y="25" width="28" height="49" rx="14"/><path d="M46 60v7a26 26 0 0 0 52 0v-7M72 93v15M57 108h30"/>';

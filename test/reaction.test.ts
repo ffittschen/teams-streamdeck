@@ -262,3 +262,22 @@ test("static key images match the drawn idle key", async () => {
     assert.equal(image.trim(), renderSvg({ status: "ready" }, `reaction-${kind}`), kind);
   }
 });
+
+test("the manifest offers one action per reaction", async () => {
+  const plugin = "com.dario.teams-cli.sdPlugin";
+  const { Actions } = JSON.parse(await readFile(`${plugin}/manifest.json`, "utf8")) as { Actions: Record<string, unknown>[] };
+  const callEnd = Actions.find((action) => action.UUID === "com.dario.teams-cli.call-end");
+  for (const [kind, name] of [["like", "Like"], ["love", "Love"], ["applause", "Applause"], ["laugh", "Laugh"], ["surprised", "Surprised"]]) {
+    assert.deepEqual(Actions.find((action) => action.UUID === `com.dario.teams-cli.reaction-${kind}`), {
+      ...callEnd,
+      UUID: `com.dario.teams-cli.reaction-${kind}`,
+      Name: `React: ${name}`,
+      Tooltip: `Send ${/^[AEIOU]/.test(name) ? "an" : "a"} ${name} reaction to your active Teams call using Teams CLI.`,
+      Icon: `imgs/reaction-${kind}-icon`,
+      States: [{ Image: `imgs/reaction-${kind}`, ShowTitle: false }]
+    });
+    for (const image of [`reaction-${kind}-icon`, `reaction-${kind}`]) {
+      assert.match(await readFile(`${plugin}/imgs/${image}.svg`, "utf8"), /^<svg /);
+    }
+  }
+});

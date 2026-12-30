@@ -1,22 +1,33 @@
 import streamDeck, { action, SingletonAction, type WillAppearEvent, type WillDisappearEvent,
   type DidReceiveSettingsEvent, type PropertyInspectorDidAppearEvent, type KeyAction,
   type SendToPluginEvent, type KeyDownEvent } from "@elgato/streamdeck";
-import { readMedia, toggleMedia, endCall } from "./cli.ts";
+import { readMedia, toggleMedia, endCall, sendReaction } from "./cli.ts";
 import { resolveCliPath, type CliSettings as Settings } from "./cli-path.ts";
 import { StatusMonitor } from "./monitor.ts";
-import { CallEndController } from "./call.ts";
+import { CallEndController, ReactionController, type PressController } from "./call.ts";
 import { PressTiming } from "./timing.ts";
-import { presentation, renderSvg, type Media, type Snapshot } from "./status.ts";
+import { isMedia, presentation, reactionKind, renderSvg, type ActionResult, type Control, type Snapshot } from "./status.ts";
 
 type Binding = { unsubscribe: () => void; key: KeyAction<Settings>; path: string; last?: Snapshot; image?: string };
 
+function createController(control: Control, path: string): StatusMonitor | PressController {
+  if (isMedia(control)) return new StatusMonitor((signal) => readMedia(path, control, undefined, signal));
+  return control === "call" ? new CallEndController() : new ReactionController();
+}
+
+function runAction(control: Control, path: string, timing: PressTiming): Promise<ActionResult> {
+  const reaction = reactionKind(control);
+  if (reaction) return sendReaction(path, reaction, undefined, timing);
+  return isMedia(control) ? toggleMedia(path, control, undefined, timing) : endCall(path, undefined, timing);
+}
+
 class ControlAction extends SingletonAction<Settings> {
-  private monitors = new Map<string, StatusMonitor | CallEndController>();
+  private monitors = new Map<string, StatusMonitor | PressController>();
   private bindings = new Map<string, Binding>();
   private inspector?: string;
-  private readonly media: Media | "call";
+  private readonly media: Control;
 
-  constructor(media: Media | "call") { super(); this.media = media; }
+  constructor(media: Control) { super(); this.media = media; }
 
   override async onWillAppear(ev: WillAppearEvent<Settings>): Promise<void> {
     if (!ev.action.isKey()) return;
@@ -56,13 +67,11 @@ class ControlAction extends SingletonAction<Settings> {
     const isCurrent = () => this.bindings.get(ev.action.id) === binding;
     const controller = this.monitors.get(binding.path);
     const control = this.media;
-    const result = await controller?.execute(
-      () => control === "call" ? endCall(binding.path, undefined, timing) : toggleMedia(binding.path, control, undefined, timing),
-      isCurrent, timing
-    );
+    const result = await controller?.execute(() => runAction(control, binding.path, timing), isCurrent, timing);
     streamDeck.logger.info("button_timing", JSON.stringify(timing.report(control)));
     if (!result) return;
-    streamDeck.logger.info(this.media, this.media === "call" ? "end" : "toggle", result.success ? "confirmed" : "failed", result.snapshot.reason ?? "");
+    const verb = control === "call" ? "end" : isMedia(control) ? "toggle" : "send";
+    streamDeck.logger.info(control, verb, result.success ? "confirmed" : "failed", result.snapshot.reason ?? "");
     if (!result.success && this.bindings.get(ev.action.id) === binding) {
       await binding.key.showAlert().catch((error) => streamDeck.logger.debug("Could not show command failure", error));
     }
@@ -80,8 +89,7 @@ class ControlAction extends SingletonAction<Settings> {
     previous?.unsubscribe();
     let monitor = this.monitors.get(path);
     if (!monitor) {
-      const control = this.media;
-      monitor = control === "call" ? new CallEndController() : new StatusMonitor((signal) => readMedia(path, control, undefined, signal));
+      monitor = createController(this.media, path);
       this.monitors.set(path, monitor);
     }
     const binding: Binding = { key, path, unsubscribe: () => {} };
@@ -104,7 +112,7 @@ class ControlAction extends SingletonAction<Settings> {
 
   private sendDetail(snapshot: Snapshot): void {
     if (streamDeck.ui.action?.id !== this.inspector) return;
-    void streamDeck.ui.sendToPropertyInspector({ ...presentation(snapshot, this.media), reason: snapshot.reason ?? "" })
+    void streamDeck.ui.sendToPropertyInspector({ ...presentation(snapshot, this.media), reason: snapshot.reason ?? snapshot.last?.reason ?? "" })
       .catch((error) => streamDeck.logger.debug("Property inspector unavailable", error));
   }
 }
@@ -129,8 +137,38 @@ class HandStatus extends ControlAction {
   constructor() { super("hand"); }
 }
 
+@action({ UUID: "com.dario.teams-cli.reaction-like" })
+class ReactLike extends ControlAction {
+  constructor() { super("reaction-like"); }
+}
+
+@action({ UUID: "com.dario.teams-cli.reaction-love" })
+class ReactLove extends ControlAction {
+  constructor() { super("reaction-love"); }
+}
+
+@action({ UUID: "com.dario.teams-cli.reaction-applause" })
+class ReactApplause extends ControlAction {
+  constructor() { super("reaction-applause"); }
+}
+
+@action({ UUID: "com.dario.teams-cli.reaction-laugh" })
+class ReactLaugh extends ControlAction {
+  constructor() { super("reaction-laugh"); }
+}
+
+@action({ UUID: "com.dario.teams-cli.reaction-surprised" })
+class ReactSurprised extends ControlAction {
+  constructor() { super("reaction-surprised"); }
+}
+
 streamDeck.actions.registerAction(new MicrophoneStatus());
 streamDeck.actions.registerAction(new CameraStatus());
 streamDeck.actions.registerAction(new HandStatus());
 streamDeck.actions.registerAction(new EndCall());
-streamDeck.connect().then(() => streamDeck.logger.info("Teams CLI microphone, camera, hand, and end-call plug-in connected"));
+streamDeck.actions.registerAction(new ReactLike());
+streamDeck.actions.registerAction(new ReactLove());
+streamDeck.actions.registerAction(new ReactApplause());
+streamDeck.actions.registerAction(new ReactLaugh());
+streamDeck.actions.registerAction(new ReactSurprised());
+streamDeck.connect().then(() => streamDeck.logger.info("Teams CLI microphone, camera, hand, end-call, and reaction plug-in connected"));

@@ -47,3 +47,38 @@ for (const media of ["mic", "camera", "hand", "call"]) {
     assert.equal(sent.length, 4);
   });
 }
+
+test("reaction: settings UI explains the press and routes messages to the selected reaction", () => {
+  const action = "com.dario.teams-cli.reaction-like";
+  const sent: Record<string, unknown>[] = [];
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    static instance: Socket;
+    onopen!: () => void;
+    onmessage!: (ev: { data: string }) => void;
+    constructor() { Socket.instance = this; }
+    send(data: string) { sent.push(JSON.parse(data)); }
+  }
+  const elements = new Map<string, Record<string, any>>();
+  const element = (id: string) => {
+    if (!elements.has(id)) elements.set(id, { value: "", textContent: "", style: {}, setCustomValidity() {}, reportValidity: () => true });
+    return elements.get(id)!;
+  };
+  const window: Record<string, (...args: string[]) => void> = {};
+  const document = { getElementById: element, activeElement: null, title: "" };
+  runInNewContext(readFileSync("com.dario.teams-cli.sdPlugin/ui/settings.js", "utf8"), { window, WebSocket: Socket, document });
+  window.connectElgatoStreamDeckSocket("123", "inspector-id", "registerPropertyInspector", "{}", JSON.stringify({
+    action, context: "key-a", payload: { settings: { cliPath: "/old/teams", extra: "preserved" } }
+  }));
+  Socket.instance.onopen();
+  assert.equal(document.title, "Teams reaction");
+  assert.ok(element("description").textContent.includes("Press the key to send this reaction"));
+  assert.ok(element("description").textContent.includes("Teams does not show whether the reaction was sent"));
+  assert.ok(element("operationHint").textContent.includes("only when you press"));
+  assert.deepEqual(sent[2], { event: "sendToPlugin", action, context: "key-a", payload: { request: "status" } });
+  element("cliPath").value = "/new path/teams";
+  element("settings").onsubmit({ preventDefault() {} });
+  assert.deepEqual(sent[3], { event: "setSettings", action, context: "key-a", payload: { cliPath: "/new path/teams", extra: "preserved" } });
+  assert.equal(element("detail").textContent, "Path saved. Press the key to send the reaction.");
+});

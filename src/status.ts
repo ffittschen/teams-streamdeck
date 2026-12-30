@@ -6,7 +6,8 @@ export type Status = "muted" | "unmuted" | "on" | "off" | "raised" | "lowered" |
   "permission_denied" | "not_running" | "setup" | "checking" | "stale" | "toggling" |
   "ready" | "ending" | "ended" | "sending" | "pressed" | "not_sent" | "menu_open";
 
-export type Snapshot = { status: Status; reason?: string };
+/** `last` explains an idle key's previous failure; it is set only on `ready`. */
+export type Snapshot = { status: Status; reason?: string; last?: Snapshot };
 export type ActionResult = { success: boolean; snapshot: Snapshot };
 
 export const reactionKinds: readonly ReactionKind[] = ["like", "love", "applause", "laugh", "surprised"];

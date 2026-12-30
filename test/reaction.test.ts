@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, rm, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseReaction, parseToggle, reactionKind, reactionKinds, type ActionResult } from "../src/status.ts";
+import { parseReaction, parseToggle, reactionKind, reactionKinds, type ActionResult, type Snapshot } from "../src/status.ts";
 import { sendReaction } from "../src/cli.ts";
+import { ReactionController } from "../src/call.ts";
 
 const pressed = { reaction: "pressed", action: "send", success: true, action_attempted: true, changed: null, focus_unchanged: true, windows: [], excluded_windows: [] };
 const invalid: ActionResult = { success: false, snapshot: { status: "unknown", reason: "invalid_cli_response" } };
@@ -91,4 +92,94 @@ test("a timed-out reaction is neither trusted nor repeated", async (t) => {
   const cli = await fakeCli(t, "teams", `console.log(${JSON.stringify(JSON.stringify(pressed))});setInterval(()=>{},1000);`);
   assert.deepEqual(await sendReaction(cli.file, "like", 300), { success: false, snapshot: { status: "unknown", reason: "command_terminated" } });
   assert.deepEqual(await cli.calls(), ['["reaction","send","like","--json"]']);
+});
+
+const succeeded: ActionResult = { success: true, snapshot: { status: "pressed" } };
+const failed: ActionResult = { success: false, snapshot: { status: "not_sent", reason: "typing_in_teams" } };
+
+function deferred() {
+  let resolve!: (result: ActionResult) => void;
+  const promise = new Promise<ActionResult>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+test("a pressed reaction returns to idle after two seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new ReactionController(), seen: Snapshot[] = [];
+  t.after(controller.subscribe((snapshot) => seen.push(snapshot)));
+  await controller.execute(async () => succeeded);
+  assert.deepEqual(seen.map((snapshot) => snapshot.status), ["ready", "sending", "pressed"]);
+  t.mock.timers.tick(1999);
+  assert.equal(seen.at(-1)?.status, "pressed");
+  t.mock.timers.tick(1);
+  assert.deepEqual(seen.at(-1), { status: "ready" });
+});
+
+test("a failed reaction returns to idle after four seconds and keeps its reason", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new ReactionController(), seen: Snapshot[] = [];
+  t.after(controller.subscribe((snapshot) => seen.push(snapshot)));
+  let calls = 0;
+  await controller.execute(async () => { calls++; return failed; });
+  t.mock.timers.tick(3999);
+  assert.deepEqual(seen.at(-1), failed.snapshot);
+  t.mock.timers.tick(1);
+  assert.deepEqual(seen.at(-1), { status: "ready", last: failed.snapshot });
+  t.mock.timers.tick(60000);
+  assert.equal(calls, 1);
+});
+
+test("a new press during feedback is sent at once and outlives the old timer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new ReactionController(), action = deferred(), seen: Snapshot[] = [];
+  t.after(controller.subscribe((snapshot) => seen.push(snapshot)));
+  await controller.execute(async () => failed);
+  t.mock.timers.tick(3000);
+  let calls = 0;
+  const pending = controller.execute(() => { calls++; return action.promise; });
+  assert.equal(calls, 1);
+  assert.equal(seen.at(-1)?.status, "sending");
+  t.mock.timers.tick(5000);
+  assert.equal(seen.at(-1)?.status, "sending");
+  action.resolve(succeeded);
+  await pending;
+  assert.equal(seen.at(-1)?.status, "pressed");
+  t.mock.timers.tick(2000);
+  assert.deepEqual(seen.at(-1), { status: "ready" });
+});
+
+test("presses while sending are ignored for all keys of that reaction", async (t) => {
+  const controller = new ReactionController(), action = deferred(), a: Snapshot[] = [], b: Snapshot[] = [];
+  const stopA = controller.subscribe((snapshot) => a.push(snapshot));
+  const stopB = controller.subscribe((snapshot) => b.push(snapshot));
+  t.after(() => { stopA(); stopB(); });
+  let calls = 0;
+  const command = () => { calls++; return action.promise; };
+  const pending = controller.execute(command);
+  assert.equal(await controller.execute(command), undefined);
+  assert.equal(a.at(-1)?.status, "sending");
+  assert.equal(b.at(-1)?.status, "sending");
+  action.resolve(succeeded);
+  await pending;
+  assert.equal(calls, 1);
+});
+
+test("a profile change forgets the last failure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new ReactionController(), before: Snapshot[] = [], after: Snapshot[] = [];
+  const stop = controller.subscribe((snapshot) => before.push(snapshot));
+  await controller.execute(async () => failed);
+  t.mock.timers.tick(4000);
+  assert.deepEqual(before.at(-1)?.last, failed.snapshot);
+  stop();
+  t.after(controller.subscribe((snapshot) => after.push(snapshot)));
+  assert.deepEqual(after, [{ status: "ready" }]);
+});
+
+test("a command that throws is reported as unknown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new ReactionController();
+  t.after(controller.subscribe(() => {}));
+  assert.deepEqual(await controller.execute(async () => { throw new Error("failed"); }),
+    { success: false, snapshot: { status: "unknown", reason: "reaction_failed" } });
 });

@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, rm, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseReaction, parseToggle, reactionKind, reactionKinds, type ActionResult, type Snapshot } from "../src/status.ts";
+import { parseReaction, parseToggle, presentation, reactionKind, reactionKinds, renderSvg, type ActionResult, type Snapshot } from "../src/status.ts";
 import { sendReaction } from "../src/cli.ts";
 import { ReactionController } from "../src/call.ts";
+import { reactions } from "../src/reaction.ts";
 
 const pressed = { reaction: "pressed", action: "send", success: true, action_attempted: true, changed: null, focus_unchanged: true, windows: [], excluded_windows: [] };
 const invalid: ActionResult = { success: false, snapshot: { status: "unknown", reason: "invalid_cli_response" } };
@@ -182,4 +183,82 @@ test("a command that throws is reported as unknown", async (t) => {
   t.after(controller.subscribe(() => {}));
   assert.deepEqual(await controller.execute(async () => { throw new Error("failed"); }),
     { success: false, snapshot: { status: "unknown", reason: "reaction_failed" } });
+});
+
+const amber = "#f5c56b", gray = "#a0a0a0", green = "#62d6ac", red = "#f07178";
+
+test("each reaction state has its own label, color, and explanation", () => {
+  for (const [snapshot, label, color, detail] of [
+    [{ status: "ready" }, "LIKE", amber, "Press to send this reaction to your active Teams call."],
+    [{ status: "sending" }, "SENDING", gray, "Sending the reaction… Additional presses are ignored until this finishes."],
+    [{ status: "pressed" }, "PRESSED", green, "The reaction button was pressed. Teams does not show whether the reaction was sent."],
+    [{ status: "not_sent", reason: "focus_changed" }, "NOT SENT", amber, "The reaction was not sent."],
+    [{ status: "not_sent" }, "NOT SENT", amber, "The reaction was not sent."],
+    [{ status: "not_sent", reason: "constructor" }, "NOT SENT", amber, "The reaction was not sent."],
+    [{ status: "unknown", reason: "command_terminated" }, "UNKNOWN", gray, "The reaction may have been sent. Check Teams before pressing again."],
+    [{ status: "menu_open", reason: "menu_cleanup_failed" }, "MENU OPEN", amber, "The React menu may still be open. Close it in Teams, because it blocks the other keys."],
+    [{ status: "setup", reason: "cli_update_required" }, "UPDATE CLI", amber, "This teams-cli version has no reactions. Update it."],
+    [{ status: "ambiguous" }, "MULTIPLE", amber, "Teams exposes multiple possible calls or conflicting reaction controls."]
+  ] as const) {
+    assert.deepEqual(presentation(snapshot, "reaction-like"), { label, color, detail }, JSON.stringify(snapshot));
+  }
+  for (const snapshot of [
+    { status: "setup", reason: "executable_missing" }, { status: "not_running" }, { status: "permission_denied" }
+  ] as const) {
+    assert.deepEqual(presentation(snapshot, "reaction-like"), presentation(snapshot, "mic"));
+  }
+});
+
+test("idle reaction keys carry the reaction's name and color", () => {
+  for (const [kind, label, color] of [
+    ["like", "LIKE", amber], ["love", "LOVE", red], ["applause", "APPLAUSE", amber], ["laugh", "LAUGH", amber], ["surprised", "SURPRISED", amber]
+  ] as const) {
+    const idle = presentation({ status: "ready" }, `reaction-${kind}`);
+    assert.deepEqual([idle.label, idle.color], [label, color]);
+  }
+});
+
+test("refused reactions explain the reason", () => {
+  for (const [reason, detail] of Object.entries({
+    typing_in_teams: "You were typing in Teams, so the reaction was not sent.",
+    another_teams_window_active: "Another Teams window was in front, so the reaction was not sent.",
+    command_in_progress: "Another Teams key was still working. Press again.",
+    no_call_controls: "No call controls found. Join a call, or close an open React menu in Teams.",
+    reaction_menu_unavailable: "The React menu did not open.",
+    reaction_unavailable: "Teams does not offer this reaction in this meeting."
+  })) assert.equal(presentation({ status: "not_sent", reason }, "reaction-love").detail, detail);
+});
+
+test("an idle key keeps explaining its last failure", () => {
+  for (const last of [
+    { status: "not_sent", reason: "typing_in_teams" },
+    { status: "setup", reason: "executable_missing" },
+    { status: "unknown", reason: "command_terminated" }
+  ] as const) {
+    assert.deepEqual(presentation({ status: "ready", last }, "reaction-love"),
+      { label: "LOVE", color: red, detail: presentation(last, "reaction-love").detail });
+  }
+});
+
+test("each reaction has its own drawing in every state", () => {
+  for (const status of ["ready", "sending", "pressed", "not_sent", "unknown"] as const) {
+    const images = reactionKinds.map((kind) => renderSvg({ status }, `reaction-${kind}`));
+    assert.equal(new Set([...images, renderSvg({ status }, "mic")]).size, 6, status);
+    reactionKinds.forEach((kind, index) => assert.ok(images[index].includes(reactions[kind].shape), `${kind} ${status}`));
+  }
+});
+
+test("the last failure does not change the idle key", () => {
+  assert.equal(renderSvg({ status: "ready", last: failed.snapshot }, "reaction-like"), renderSvg({ status: "ready" }, "reaction-like"));
+});
+
+test("reason text never reaches the image", () => {
+  assert.ok(!renderSvg({ status: "not_sent", reason: "<script>" }, "reaction-like").includes("<script>"));
+});
+
+test("static key images match the drawn idle key", async () => {
+  for (const kind of reactionKinds) {
+    const image = await readFile(`com.dario.teams-cli.sdPlugin/imgs/reaction-${kind}.svg`, "utf8");
+    assert.equal(image.trim(), renderSvg({ status: "ready" }, `reaction-${kind}`), kind);
+  }
 });

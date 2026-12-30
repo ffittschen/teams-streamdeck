@@ -550,3 +550,121 @@ for (const media of ["mic", "camera", "hand"]) {
     }
   });
 }
+
+const reactionPressed = { code: 0, data: { reaction: "pressed", action: "send", success: true, action_attempted: true, changed: null, focus_unchanged: true } };
+const reactionRefused = { code: 6, data: { reaction: "unknown", action: "send", success: false, action_attempted: false, changed: false, reason: "typing_in_teams" } };
+
+/** Logs its arguments, waits for the release file, then answers from the response file. */
+async function reactionCli(response, { released = true } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), "teams-streamdeck-reaction-"));
+  const cli = join(dir, "fake teams"), calls = join(dir, "calls.jsonl");
+  const responseFile = join(dir, "response.json"), release = join(dir, "release");
+  await writeFile(calls, "");
+  await writeFile(responseFile, JSON.stringify(response));
+  if (released) await writeFile(release, "");
+  await writeFile(cli, `#!${process.execPath}
+const fs = require('node:fs');
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2))+'\\n');
+async function run() {
+  const deadline = Date.now() + 5000;
+  while (!fs.existsSync(${JSON.stringify(release)})) {
+    if (Date.now() > deadline) process.exit(70);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const response = JSON.parse(fs.readFileSync(${JSON.stringify(responseFile)}, 'utf8'));
+  if (response.data) console.log(JSON.stringify(response.data));
+  process.exit(response.code);
+}
+run();
+`, { mode: 0o755 });
+  const invocations = async () => (await readFile(calls, "utf8")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  return { dir, cli, invocations, release: () => writeFile(release, "") };
+}
+
+test("reaction key sends once, reports the press, and never polls", { timeout: 20000 }, async (t) => {
+  const { dir, cli, invocations, release } = await reactionCli(reactionPressed, { released: false });
+  const { messages, waitFor, waitForTiming, send, imageHas } = await launchPlugin(t, dir, cli, "com.dario.teams-cli.reaction-like");
+  send("willAppear"); send("willAppear", "key-b");
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  await waitFor((m) => imageHas(m, "key-b", "LIKE"));
+  await delay(1100);
+  assert.deepEqual(await invocations(), []);
+
+  messages.length = 0;
+  send("keyDown"); send("keyUp");
+  await waitFor((m) => imageHas(m, "key-a", "SENDING"));
+  await waitFor((m) => imageHas(m, "key-b", "SENDING"));
+  send("keyDown"); send("keyDown", "key-b"); send("keyUp", "key-b");
+  await waitForTiming((record) => record.outcome === "ignored_busy");
+  await release();
+  await waitFor((m) => imageHas(m, "key-a", "PRESSED"));
+  await waitFor((m) => imageHas(m, "key-b", "PRESSED"));
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  await waitFor((m) => imageHas(m, "key-b", "LIKE"));
+  assert.deepEqual(await invocations(), [["reaction", "send", "like", "--json"]]);
+  assert.ok(!messages.some((m) => m.event === "showAlert"));
+  const timing = await waitForTiming((record) => record.outcome === "confirmed");
+  assert.equal(timing.control, "reaction-like");
+  assert.deepEqual(timing.commands.map((span) => span.command), ["reaction send like --json"]);
+});
+
+test("a refused reaction alerts, returns to its icon, and keeps the reason in the settings panel", { timeout: 20000 }, async (t) => {
+  const { dir, cli, invocations } = await reactionCli(reactionRefused);
+  const { messages, waitFor, send, imageHas } = await launchPlugin(t, dir, cli, "com.dario.teams-cli.reaction-like");
+  send("willAppear");
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  messages.length = 0;
+  send("keyDown"); send("keyUp");
+  await waitFor((m) => imageHas(m, "key-a", "NOT SENT"));
+  await waitFor((m) => m.event === "showAlert" && m.context === "key-a");
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  assert.ok(!messages.some((m) => m.event === "sendToPropertyInspector"));
+  send("propertyInspectorDidAppear");
+  send("sendToPlugin", "key-a", { payload: { request: "status" } });
+  const { payload } = await waitFor((m) => m.event === "sendToPropertyInspector");
+  assert.equal(payload.label, "LIKE");
+  assert.equal(payload.reason, "typing_in_teams");
+  assert.equal(payload.detail, "You were typing in Teams, so the reaction was not sent.");
+  assert.equal((await invocations()).length, 1);
+});
+
+test("different reactions keep separate state", { timeout: 20000 }, async (t) => {
+  const { dir, cli, invocations } = await reactionCli(reactionPressed);
+  const { messages, waitFor, send, imageHas } = await launchPlugin(t, dir, cli, "com.dario.teams-cli.reaction-like");
+  const love = { action: "com.dario.teams-cli.reaction-love" };
+  send("willAppear"); send("willAppear", "key-love", love);
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  await waitFor((m) => imageHas(m, "key-love", "LOVE"));
+  messages.length = 0;
+  send("keyDown");
+  await waitFor((m) => imageHas(m, "key-a", "PRESSED"));
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  assert.ok(!messages.some((m) => m.event === "setImage" && m.context === "key-love"));
+  send("keyDown", "key-love", love);
+  await waitFor((m) => imageHas(m, "key-love", "PRESSED"));
+  assert.deepEqual(await invocations(), [["reaction", "send", "like", "--json"], ["reaction", "send", "love", "--json"]]);
+});
+
+test("an outdated or missing CLI is explained, and a corrected path clears it", { timeout: 20000 }, async (t) => {
+  const { dir, cli, invocations } = await reactionCli({ code: 64 });
+  const { messages, waitFor, send, imageHas, payload } = await launchPlugin(t, dir, cli, "com.dario.teams-cli.reaction-like");
+  const usePath = (cliPath) => send("didReceiveSettings", "key-a", { payload: { ...payload, settings: { cliPath } } });
+  send("willAppear");
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  send("keyDown");
+  await waitFor((m) => imageHas(m, "key-a", "UPDATE CLI"));
+  await waitFor((m) => m.event === "showAlert" && m.context === "key-a");
+
+  messages.length = 0;
+  usePath(join(dir, "missing"));
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  send("keyDown");
+  await waitFor((m) => imageHas(m, "key-a", "SETUP"));
+
+  messages.length = 0;
+  const corrected = Date.now();
+  usePath(cli);
+  await waitFor((m) => imageHas(m, "key-a", "LIKE"));
+  assert.ok(Date.now() - corrected < 2000, "the key waited for the failure to expire");
+  assert.equal((await invocations()).length, 1);
+});

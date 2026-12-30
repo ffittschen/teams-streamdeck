@@ -1,11 +1,26 @@
+import { reactionPresentation, reactions } from "./reaction.ts";
+
 export type Media = "mic" | "camera" | "hand";
-export type Control = Media | "call";
+export type ReactionKind = "like" | "love" | "applause" | "laugh" | "surprised";
+export type ReactionControl = `reaction-${ReactionKind}`;
+export type Control = Media | "call" | ReactionControl;
 export type Status = "muted" | "unmuted" | "on" | "off" | "raised" | "lowered" | "unknown" | "ambiguous" |
   "permission_denied" | "not_running" | "setup" | "checking" | "stale" | "toggling" |
-  "ready" | "ending" | "ended";
+  "ready" | "ending" | "ended" | "sending" | "pressed" | "not_sent" | "menu_open";
 
-export type Snapshot = { status: Status; reason?: string };
+/** `last` explains an idle key's previous failure; it is set only on `ready`. */
+export type Snapshot = { status: Status; reason?: string; last?: Snapshot };
 export type ActionResult = { success: boolean; snapshot: Snapshot };
+
+export const reactionKinds: readonly ReactionKind[] = ["like", "love", "applause", "laugh", "surprised"];
+
+export function reactionKind(control: Control): ReactionKind | undefined {
+  return reactionKinds.find((kind) => control === `reaction-${kind}`);
+}
+
+export function isMedia(control: Control): control is Media {
+  return control === "mic" || control === "camera" || control === "hand";
+}
 
 const exitStates: Record<number, readonly string[]> = {
   2: ["unknown", "ambiguous"],
@@ -65,8 +80,37 @@ export function parseCallEnd(stdout: string, exitCode: number): ActionResult {
   }
 }
 
+export function parseReaction(stdout: string, exitCode: number): ActionResult {
+  // teams-cli releases without reactions reject the command as a usage error.
+  if (exitCode === 64) return { success: false, snapshot: { status: "setup", reason: "cli_update_required" } };
+  try {
+    const data: unknown = JSON.parse(stdout);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+    const record = data as Record<string, unknown>;
+    const allowed = exitCode === 0 ? ["pressed"] : exitStates[exitCode === 6 ? 2 : exitCode];
+    if (typeof record.reaction !== "string" || !allowed?.includes(record.reaction) ||
+        record.action !== "send" || typeof record.success !== "boolean" || record.success !== (exitCode === 0) ||
+        typeof record.action_attempted !== "boolean" ||
+        (record.reason !== undefined && typeof record.reason !== "string") ||
+        (record.success && (!record.action_attempted || record.changed !== null || record.focus_unchanged !== true))) throw new Error();
+    const reason = record.reason as string | undefined;
+    let status = record.reaction as Status;
+    if (!record.success) {
+      if (reason === "menu_cleanup_failed") status = "menu_open";
+      else if (record.action_attempted) status = "unknown";
+      else if (status === "unknown") status = "not_sent";
+    }
+    return { success: record.success, snapshot: { status, reason } };
+  } catch {
+    return { success: false, snapshot: { status: "unknown", reason: "invalid_cli_response" } };
+  }
+}
+
 export function presentation(snapshot: Snapshot, media: Control = "mic"): { label: string; color: string; detail: string } {
-  const control = media === "mic" ? "microphone" : media;
+  const kind = reactionKind(media);
+  const own = kind && reactionPresentation(snapshot, kind);
+  if (own) return snapshot.last ? { ...own, detail: presentation(snapshot.last, media).detail } : own;
+  const control = media === "mic" ? "microphone" : kind ? "reaction" : media;
   switch (snapshot.status) {
     case "muted": return { label: "MUTED", color: "#f07178", detail: "Teams reports the microphone muted." };
     case "unmuted": return { label: "LIVE", color: "#62d6ac", detail: "Teams reports the microphone unmuted." };
@@ -90,9 +134,10 @@ export function presentation(snapshot: Snapshot, media: Control = "mic"): { labe
 
 export function renderSvg(snapshot: Snapshot, media: Control = "mic"): string {
   const { color, label } = presentation(snapshot, media);
+  const kind = reactionKind(media);
   const showControl = media === "call" || media === "hand" || ["muted", "unmuted", "on", "off", "raised", "lowered", "unknown", "stale", "toggling"].includes(snapshot.status);
   const endCall = media === "call" && snapshot.status === "ready";
-  const emphasized = endCall || (media !== "call" && knownStates[media].includes(snapshot.status));
+  const emphasized = endCall || (kind !== undefined && snapshot.status === "ready") || (isMedia(media) && knownStates[media].includes(snapshot.status));
   const background = endCall ? "#bc303b" : "#151c28";
   const foreground = endCall ? "#ffffff" : color;
   const mic = '<rect x="58" y="25" width="28" height="49" rx="14"/><path d="M46 60v7a26 26 0 0 0 52 0v-7M72 93v15M57 108h30"/>';
@@ -102,8 +147,8 @@ export function renderSvg(snapshot: Snapshot, media: Control = "mic"): string {
   const boldMic = `<rect x="56" y="22" width="32" height="54" rx="16"/><path d="M43 61v8a29 29 0 0 0 58 0v-8M72 98v12M56 110h32" fill="none" stroke="${foreground}" stroke-width="8" stroke-linecap="round"/>`;
   const boldCamera = '<rect x="25" y="39" width="65" height="58" rx="10"/><path d="M96 55l24-15v56L96 81z"/>';
   const question = '<circle cx="72" cy="61" r="34"/><path d="M61 49a12 12 0 1 1 18 11c-7 4-7 7-7 12M72 83v1"/>';
-  const shape = showControl ? (media === "mic" ? (emphasized ? boldMic : mic) : media === "camera" ? (emphasized ? boldCamera : camera) : media === "hand" ? hand : handset) : question;
-  const filled = emphasized && media !== "hand";
+  const shape = kind ? reactions[kind].shape : showControl ? (media === "mic" ? (emphasized ? boldMic : mic) : media === "camera" ? (emphasized ? boldCamera : camera) : media === "hand" ? hand : handset) : question;
+  const filled = emphasized && media !== "hand" && !kind;
   let symbol = `<g fill="${filled ? foreground : "none"}" stroke="${filled ? "none" : foreground}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${shape}</g>`;
   const inactive = snapshot.status === "muted" || snapshot.status === "off";
   if (inactive) {

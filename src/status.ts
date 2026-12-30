@@ -1,11 +1,19 @@
 export type Media = "mic" | "camera" | "hand";
-export type Control = Media | "call";
+export type ReactionKind = "like" | "love" | "applause" | "laugh" | "surprised";
+export type ReactionControl = `reaction-${ReactionKind}`;
+export type Control = Media | "call" | ReactionControl;
 export type Status = "muted" | "unmuted" | "on" | "off" | "raised" | "lowered" | "unknown" | "ambiguous" |
   "permission_denied" | "not_running" | "setup" | "checking" | "stale" | "toggling" |
-  "ready" | "ending" | "ended";
+  "ready" | "ending" | "ended" | "sending" | "pressed" | "not_sent" | "menu_open";
 
 export type Snapshot = { status: Status; reason?: string };
 export type ActionResult = { success: boolean; snapshot: Snapshot };
+
+export const reactionKinds: readonly ReactionKind[] = ["like", "love", "applause", "laugh", "surprised"];
+
+export function reactionKind(control: Control): ReactionKind | undefined {
+  return reactionKinds.find((kind) => control === `reaction-${kind}`);
+}
 
 const exitStates: Record<number, readonly string[]> = {
   2: ["unknown", "ambiguous"],
@@ -65,6 +73,32 @@ export function parseCallEnd(stdout: string, exitCode: number): ActionResult {
   }
 }
 
+export function parseReaction(stdout: string, exitCode: number): ActionResult {
+  // teams-cli releases without reactions reject the command as a usage error.
+  if (exitCode === 64) return { success: false, snapshot: { status: "setup", reason: "cli_update_required" } };
+  try {
+    const data: unknown = JSON.parse(stdout);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+    const record = data as Record<string, unknown>;
+    const allowed = exitCode === 0 ? ["pressed"] : exitStates[exitCode === 6 ? 2 : exitCode];
+    if (typeof record.reaction !== "string" || !allowed?.includes(record.reaction) ||
+        record.action !== "send" || typeof record.success !== "boolean" || record.success !== (exitCode === 0) ||
+        typeof record.action_attempted !== "boolean" ||
+        (record.reason !== undefined && typeof record.reason !== "string") ||
+        (record.success && (!record.action_attempted || record.changed !== null || record.focus_unchanged !== true))) throw new Error();
+    const reason = record.reason as string | undefined;
+    let status = record.reaction as Status;
+    if (!record.success) {
+      if (reason === "menu_cleanup_failed") status = "menu_open";
+      else if (record.action_attempted) status = "unknown";
+      else if (status === "unknown") status = "not_sent";
+    }
+    return { success: record.success, snapshot: { status, reason } };
+  } catch {
+    return { success: false, snapshot: { status: "unknown", reason: "invalid_cli_response" } };
+  }
+}
+
 export function presentation(snapshot: Snapshot, media: Control = "mic"): { label: string; color: string; detail: string } {
   const control = media === "mic" ? "microphone" : media;
   switch (snapshot.status) {
@@ -92,7 +126,7 @@ export function renderSvg(snapshot: Snapshot, media: Control = "mic"): string {
   const { color, label } = presentation(snapshot, media);
   const showControl = media === "call" || media === "hand" || ["muted", "unmuted", "on", "off", "raised", "lowered", "unknown", "stale", "toggling"].includes(snapshot.status);
   const endCall = media === "call" && snapshot.status === "ready";
-  const emphasized = endCall || (media !== "call" && knownStates[media].includes(snapshot.status));
+  const emphasized = endCall || (media in knownStates && knownStates[media as Media].includes(snapshot.status));
   const background = endCall ? "#bc303b" : "#151c28";
   const foreground = endCall ? "#ffffff" : color;
   const mic = '<rect x="58" y="25" width="28" height="49" rx="14"/><path d="M46 60v7a26 26 0 0 0 52 0v-7M72 93v15M57 108h30"/>';

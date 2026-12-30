@@ -6,7 +6,7 @@ import { resolveCliPath, type CliSettings as Settings } from "./cli-path.ts";
 import { StatusMonitor } from "./monitor.ts";
 import { CallEndController } from "./call.ts";
 import { PressTiming } from "./timing.ts";
-import { presentation, renderSvg, type Control, type Snapshot } from "./status.ts";
+import { presentation, renderSvg, type Media, type Snapshot } from "./status.ts";
 
 type Binding = { unsubscribe: () => void; key: KeyAction<Settings>; path: string; last?: Snapshot; image?: string };
 
@@ -14,9 +14,9 @@ class ControlAction extends SingletonAction<Settings> {
   private monitors = new Map<string, StatusMonitor | CallEndController>();
   private bindings = new Map<string, Binding>();
   private inspector?: string;
-  private readonly media: Control;
+  private readonly media: Media | "call";
 
-  constructor(media: Control) { super(); this.media = media; }
+  constructor(media: Media | "call") { super(); this.media = media; }
 
   override async onWillAppear(ev: WillAppearEvent<Settings>): Promise<void> {
     if (!ev.action.isKey()) return;

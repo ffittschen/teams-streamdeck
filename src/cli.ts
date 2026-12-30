@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
-import { parseStatus, parseToggle, parseCallEnd, type Media, type Snapshot, type ActionResult } from "./status.ts";
+import { parseStatus, parseToggle, parseCallEnd, parseReaction, type Media, type ReactionKind, type Snapshot, type ActionResult } from "./status.ts";
 import type { PressTiming } from "./timing.ts";
 
 export async function readMedia(cliPath: string, media: Media, timeoutMs = 12_000, signal?: AbortSignal, timing?: PressTiming): Promise<Snapshot> {
@@ -18,7 +18,12 @@ export async function endCall(cliPath: string, timeoutMs = 20_000, timing?: Pres
   return "failure" in result ? { success: false, snapshot: result.failure } : parseCallEnd(result.stdout, result.exitCode);
 }
 
-type Command = [Media, "status" | "toggle", "--json"] | ["call", "end", "--json"];
+export async function sendReaction(cliPath: string, kind: ReactionKind, timeoutMs = 20_000, timing?: PressTiming): Promise<ActionResult> {
+  const result = await runCommand(cliPath, ["reaction", "send", kind, "--json"], timeoutMs, undefined, timing);
+  return "failure" in result ? { success: false, snapshot: result.failure } : parseReaction(result.stdout, result.exitCode);
+}
+
+type Command = [Media, "status" | "toggle", "--json"] | ["call", "end", "--json"] | ["reaction", "send", ReactionKind, "--json"];
 type CommandResult = { stdout: string; exitCode: number } | { failure: Snapshot };
 
 function runCommand(cliPath: string, args: Command, timeoutMs: number, signal?: AbortSignal, timing?: PressTiming): Promise<CommandResult> {

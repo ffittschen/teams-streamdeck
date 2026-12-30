@@ -77,7 +77,7 @@ Generated bundles, logs, and `.streamDeckPlugin` installers are ignored by Git.
   reaction state to read, so there is no polling. Success requires a pressed
   reaction button with preserved focus; it does not prove that Teams sent the reaction.
 - Reaction buttons for the same reaction and executable share busy/result feedback.
-  PRESSED returns to the reaction's icon after two seconds, failures after four.
+  PRESSED returns to the reaction's name after two seconds, failures after four.
   The settings panel keeps the last failure's reason until the next press, path
   change, or profile change.
 - A failed reaction shows NOT SENT only if the CLI reports that it never pressed

@@ -19,8 +19,8 @@ Download `SHA256SUMS` alongside the installer to verify it with
 This is an unofficial project, not affiliated with Microsoft. Buttons report
 Teams UI state and cannot verify actual audio/video delivery. Teams updates can
 change Accessibility controls; language and own-video-tile limitations also apply.
-Teams does not show whether a reaction was sent, and muting right after a reaction
-may need a second press. Uncertain actions are never automatically retried, and leaving a call may bring
+Teams does not show whether a reaction was sent, and muting or leaving the call
+right after a reaction may need a second press. Uncertain actions are never automatically retried, and leaving a call may bring
 Teams forward.
 
 The microphone, camera, hand, and end-call buttons have been confirmed on one live

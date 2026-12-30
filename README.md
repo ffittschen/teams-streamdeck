@@ -83,8 +83,8 @@ path when upgrading the CLI.
 | UNKNOWN | Inconclusive observation or unverified command; gray icon of the control |
 
 Select a key in Stream Deck to see its current status and any failure reason.
-Reaction keys return to their icon after a failure, but the settings keep the
-last failure's reason until the next press.
+Reaction keys return to the reaction's name after a failure, but the settings
+keep the last failure's reason until the next press.
 Additional presses while that control is busy are ignored.
 
 ## Troubleshooting
@@ -95,7 +95,7 @@ Additional presses while that control is busy are ignored.
 | SETUP | Install `teams-cli`, then check the key's saved path. It must point to an existing executable using an absolute path. |
 | TEAMS OFF | Open the Microsoft Teams desktop app. |
 | MULTIPLE | Check for multiple active calls or conflicting controls in Teams. The CLI refuses to guess which call to use. |
-| NOT SENT | Read the reason in the key's settings. Reactions are refused without a call, while you type in Teams, while you work in another Teams window, and while another Teams key is still working. |
+| NOT SENT | Read the reason in the key's settings. Reactions are refused without a call and while another Teams key is still working. Unless the reaction is in the meeting bar, they are also refused while you type in Teams or work in another Teams window. |
 | MENU OPEN | Close the React menu in Teams. While it is open, it hides the call controls from the other keys. |
 | UPDATE CLI | Update `teams-cli` to a version with `reaction send`, or check that the key's saved path points to that version. |
 | UNKNOWN | Read the reason in the key's settings. Check the state directly in Teams, particularly after an unconfirmed action, before pressing again. Missing controls, held calls, stale observations, or an incompatible CLI response can cause this state. |
@@ -120,9 +120,10 @@ For diagnostics, see the [logging notes](docs/development.md#logs-and-button-tim
   focus was preserved. Ending a call may bring Teams forward as its window closes.
 - Teams does not show whether a reaction was sent, so PRESSED only confirms the
   press on the reaction button.
+- While a reaction is being sent, presses on the other Teams keys are refused.
+  Muting or leaving the call right after a reaction may need a second press.
 - Unless you moved a reaction into the meeting bar, sending it briefly opens the
-  React menu. Meanwhile microphone and camera keys can show UNKNOWN and refuse
-  presses, so muting right after a reaction may need a second press.
+  React menu. Meanwhile microphone and camera keys can show UNKNOWN.
 - Teams updates can change its Accessibility interface. Language, own-video-tile,
   and minimized-window limitations from [teams-cli](https://github.com/dzanotto/teams-cli#compatibility-and-limitations)
   also apply to this plug-in.

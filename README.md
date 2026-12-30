@@ -129,8 +129,7 @@ For diagnostics, see the [logging notes](docs/development.md#logs-and-button-tim
   also apply to this plug-in.
 
 Automated tests use fake CLIs and never operate Teams or a physical Stream Deck.
-The microphone, camera, hand, and end-call buttons have been confirmed on one live
-setup, and the reaction buttons have not yet; background focus
+The buttons have been confirmed on one live setup; background focus
 preservation, held-call behavior, and recovery after restarting Teams remain
 separate live checks. See the [testing notes](docs/testing.md) for scope and dated evidence.
 

@@ -87,6 +87,26 @@ is described in the [development notes](development.md#behavior-and-limits).
 References to a sibling CLI checkout describe the historical development setup;
 its public documentation is [here](https://github.com/dzanotto/teams-cli).
 
+Reaction-button validation on 2026-12-30: all 102 unit/process/UI tests and 16
+built-plug-in integration tests passed, along with type checking, Elgato manifest
+validation, and packaging. The packaged plug-in then ran on a physical Stream Deck
+in a two-device test meeting, with Stream Deck 8.0.1, macOS 27.3.1, Microsoft
+Teams 26334.2006.5488.1498 (new meeting controls), and a development build of
+`teams-cli` with `reaction send`. The reactions were in the React menu, not in the
+meeting bar. Results come from the button timing log and the person at the keys:
+
+- With another app covering the meeting, Surprised, Laugh, Love, Applause, and
+  Like each reported PRESSED after 1.05 to 1.2 seconds. All five arrived on the
+  second device, and the front app did not change.
+- While typing in the meeting chat, Like and later Love were refused with
+  `typing_in_teams`. The text and the focus stayed in the chat box.
+- Microphone pressed 0.5 to 0.7 seconds after Love was refused twice with
+  `command_in_progress`; both reactions still reported PRESSED. The microphone
+  key showed its state again within 1.2 seconds.
+- Outside a call, Love was refused with `no_call_controls`.
+- Not checked live: the failure reason in the settings panel, a reaction button
+  in the meeting bar, MENU OPEN, UPDATE CLI, and the end-call button.
+
 Installer license validation on 2026-10-08: all 61 unit/process/UI tests and 12
 built-plug-in integration tests passed, along with type checking, the build,
 Elgato manifest validation, and packaging. The installer archive was inspected:

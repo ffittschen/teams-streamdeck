@@ -23,8 +23,7 @@ Teams does not show whether a reaction was sent, and muting or leaving the call
 right after a reaction may need a second press. Uncertain actions are never automatically retried, and leaving a call may bring
 Teams forward.
 
-The microphone, camera, hand, and end-call buttons have been confirmed on one live
-setup, and the reaction buttons have not yet. Automated CI uses fake
+The buttons have been confirmed on one live setup. Automated CI uses fake
 CLIs; background focus preservation, held-call behavior, and recovery after
 restarting Teams remain separate live checks. See the
 [README](https://github.com/dzanotto/teams-streamdeck#limitations) for details.
